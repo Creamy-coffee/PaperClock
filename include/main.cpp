@@ -8,7 +8,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 
-// 核心图形库保留
+// 核心图形库
 #include <Adafruit_GFX.h>
 #include <U8g2_for_Adafruit_GFX.h>
 
@@ -34,7 +34,7 @@ Preferences prefs;
 // 3. 全局数据
 // ==========================================
 WebServer server(80);
-String current_memo = "1. 抛弃沉闷边框，拥抱高级留白\n2. 享受安静，代码极简重构完成\n3. 杂志排版与网格系统完美呈现\n4. API解析回滚至最稳定版本";
+String current_memo = "1. Bento卡片式排版已实装\n2. 高级感与信息密度的完美平衡\n3. 胶囊式标题设计，克制且优雅\n4. 动态内存调度，彻底告别死机\n5. 最稳定的HTTP解析内核运行中\n6. 享受这块属于你的安静屏幕吧\n7. 无论是诗歌还是长篇代码待办\n8. 这里都能装得下...";
 String sky_tasks[4] = {"未配置光遇 API", "请在网页后台设置", "", ""}; 
 String timetable[7][4]; 
 String class_times[4] = {"08:30-10:10", "10:30-12:10", "14:30-16:10", "16:30-18:10"}; 
@@ -104,67 +104,45 @@ void saveData() {
     prefs.end();
 }
 
-// ⚠️ 回滚到你原本最稳定的 getString() 解析逻辑
 void fetchSkyTasks() {
-    if (WiFi.status() != WL_CONNECTED) {
-        sky_tasks[0] = "WiFi未连接"; return;
-    }
+    if (WiFi.status() != WL_CONNECTED) { sky_tasks[0] = "WiFi未连接"; return; }
     if (sky_api_key == "") {
-        sky_tasks[0] = "未配置光遇 API Key";
-        sky_tasks[1] = "请在网页后台填入 Key";
-        sky_tasks[2] = sky_tasks[3] = "";
-        return;
+        sky_tasks[0] = "未配置 API Key"; sky_tasks[1] = "请在后台填入"; sky_tasks[2] = sky_tasks[3] = ""; return;
     }
     
     Serial.println("Fetching Sky Tasks...");
-    WiFiClientSecure client; 
-    client.setInsecure(); 
-    HTTPClient http;
+    WiFiClientSecure client; client.setInsecure(); HTTPClient http;
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.setTimeout(8000); 
-    
     http.begin(client, sky_api_url + "?key=" + sky_api_key);
     http.addHeader("User-Agent", "Mozilla/5.0");
     
     int httpCode = http.GET();
     if (httpCode == HTTP_CODE_OK) {
-        // 退回最稳妥的缓冲读取方式
         String payload = http.getString();
         DynamicJsonDocument doc(4096); 
         DeserializationError error = deserializeJson(doc, payload);
-        
         if (!error) {
             int api_code = doc["code"].as<int>();
             if (api_code == 200) {
                 JsonArray rw = doc["rw"];
-                for (int i=0; i<4; i++) {
-                    sky_tasks[i] = (i < rw.size()) ? String(i+1) + ". " + rw[i]["text"].as<String>() : "";
-                }
+                for (int i=0; i<4; i++) sky_tasks[i] = (i < rw.size()) ? String(i+1) + ". " + rw[i]["text"].as<String>() : "";
             } else {
-                sky_tasks[0] = "API 拒绝请求！";
-                sky_tasks[1] = "返回码: " + String(api_code);
-                sky_tasks[2] = "请检查 Key 是否正确";
-                sky_tasks[3] = "";
+                sky_tasks[0] = "API 拒绝请求！"; sky_tasks[1] = "检查 Key 是否正确"; sky_tasks[2] = sky_tasks[3] = "";
             }
         } else {
-            sky_tasks[0] = "数据解析失败！";
-            sky_tasks[1] = error.c_str();
-            sky_tasks[2] = sky_tasks[3] = "";
-            Serial.println("Sky JSON Error payload: " + payload);
+            sky_tasks[0] = "数据解析失败！"; sky_tasks[1] = error.c_str(); sky_tasks[2] = sky_tasks[3] = "";
         }
     } else {
-        sky_tasks[0] = "网络请求失败！";
-        sky_tasks[1] = "HTTP 状态码: " + String(httpCode);
-        sky_tasks[2] = sky_tasks[3] = "";
+        sky_tasks[0] = "请求失败 HTTP:" + String(httpCode); sky_tasks[1] = sky_tasks[2] = sky_tasks[3] = "";
     }
     http.end();
 }
 
-// 天气也同步回滚到稳定的 getString()
 void fetchWeather() {
     if (WiFi.status() != WL_CONNECTED) return;
     if (weather_api_key == "") {
-        current_weather_text = "未配置"; current_temp = "--°C"; rain_warning = "未配置天气 API"; return;
+        current_weather_text = "未配置"; current_temp = "--°C"; rain_warning = "未配置API"; return;
     }
     Serial.println("Fetching Weather...");
     WiFiClient client; HTTPClient http;
@@ -187,7 +165,7 @@ void fetchWeather() {
         else current_weather_code = 1; 
 
         if (current_weather_text.indexOf("雨") >= 0) {
-            will_rain_today = true; rain_warning = "今日有雨，记得带伞";
+            will_rain_today = true; rain_warning = "今日有雨，出门带伞";
         } else if (current_weather_text.indexOf("雪") >= 0) {
             will_rain_today = true; rain_warning = "今日有雪，注意保暖";
         } else {
@@ -234,18 +212,18 @@ int checkCurrentClassIndex() {
 }
 
 void drawWeatherIcon(int x, int y, int code) {
-    if (code == 0) { // 晴 (红色点缀)
+    if (code == 0) { 
         canvas_red->fillCircle(x+20, y+20, 12, 0);
         for(int i=0; i<8; i++){ 
             float rad = i * 45 * 3.14 / 180;
             canvas_red->drawLine(x+20, y+20, x+20+cos(rad)*22, y+20+sin(rad)*22, 0);
         }
-    } else if (code == 1) { // 多云/阴
+    } else if (code == 1) { 
         canvas_bw->fillCircle(x+12, y+24, 10, 0);
         canvas_bw->fillCircle(x+24, y+16, 14, 0);
         canvas_bw->fillCircle(x+36, y+24, 10, 0);
         canvas_bw->fillRect(x+12, y+20, 24, 16, 0);
-    } else if (code == 2) { // 雨
+    } else if (code == 2) { 
         canvas_bw->fillCircle(x+12, y+20, 10, 0);
         canvas_bw->fillCircle(x+24, y+12, 14, 0);
         canvas_bw->fillCircle(x+36, y+20, 10, 0);
@@ -253,7 +231,7 @@ void drawWeatherIcon(int x, int y, int code) {
         canvas_bw->drawLine(x+12, y+32, x+6, y+42, 0);
         canvas_bw->drawLine(x+24, y+32, x+18, y+42, 0);
         canvas_bw->drawLine(x+36, y+32, x+30, y+42, 0);
-    } else if (code == 3) { // 雪
+    } else if (code == 3) { 
         canvas_bw->fillCircle(x+12, y+20, 10, 0);
         canvas_bw->fillCircle(x+24, y+12, 14, 0);
         canvas_bw->fillCircle(x+36, y+20, 10, 0);
@@ -266,123 +244,114 @@ void drawWeatherIcon(int x, int y, int code) {
 }
 
 // ==========================================
-// 5. UI 绘制逻辑 (极简杂志排版)
+// 5. UI 绘制逻辑 (Bento 卡片式高级排版)
 // ==========================================
 void drawMainUI() {
     canvas_bw->fillScreen(1);  
     canvas_red->fillScreen(1); 
     
-    // --- 1. 顶部极简星期导航栏 ---
-    String ws[] = {"一", "二", "三", "四", "五", "六", "日"};
-    int d_w = 800 / 7;
-    for (int i = 0; i < 7; i++) {
-        int x_center = i * d_w + d_w / 2 - 8;
-        if ((i + 1) == cur_weekday) {
-            canvas_red->fillRoundRect(i * d_w + 20, 12, d_w - 40, 32, 6, 0); 
-            u8g2.begin(*canvas_red); 
-            u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0); 
-            u8g2.setFontMode(0);
-            u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-            u8g2.setCursor(x_center, 34); u8g2.print(ws[i]);
-        } else {
-            u8g2.begin(*canvas_bw); 
-            u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1); 
-            u8g2.setFontMode(0);
-            u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-            u8g2.setCursor(x_center, 34); u8g2.print(ws[i]);
-        }
-    }
-    canvas_bw->drawLine(30, 58, 770, 58, 0);
-
-    // --- 2. 左侧控制中枢 ---
-    u8g2.begin(*canvas_bw); 
-    u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
+    // --- 卡片1：数据中枢 (左侧 210px) ---
+    canvas_bw->drawRoundRect(15, 15, 210, 450, 12, 0); // 细腻的大圆角边框
     
+    // 红色悬浮胶囊：月份
+    canvas_red->fillRoundRect(45, 35, 120, 36, 18, 0); 
+    u8g2.begin(*canvas_red); u8g2.setFontMode(0); u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-    u8g2.setCursor(40, 110); u8g2.printf("%d月", cur_month);
-    
+    u8g2.setCursor(85, 59); u8g2.printf("%d 月", cur_month); 
+
+    // 超大醒目日期
+    u8g2.begin(*canvas_bw); u8g2.setFontMode(0); u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
     u8g2.setFont(u8g2_font_logisoso58_tn);
-    u8g2.setCursor(30, 185); u8g2.printf("%02d", cur_day);
-    
+    if(cur_day < 10) u8g2.setCursor(90, 165); else u8g2.setCursor(65, 165); // 简单居中处理
+    u8g2.printf("%d", cur_day);
+
+    // 优雅的星期显示
+    String ws[] = {"一", "二", "三", "四", "五", "六", "日"};
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-    u8g2.setCursor(120, 180); u8g2.print("日");
+    u8g2.setCursor(95, 205); u8g2.print("周" + ws[cur_weekday - 1]);
     
-    drawWeatherIcon(40, 230, current_weather_code);
+    // 分割线
+    canvas_bw->drawLine(45, 230, 195, 230, 0);
+
+    // 天气聚合
+    drawWeatherIcon(85, 250, current_weather_code);
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-    u8g2.setCursor(100, 250); u8g2.print(current_weather_text);
-    u8g2.setCursor(100, 275); u8g2.print(current_temp);
-    
+    u8g2.setCursor(90, 320); u8g2.print(current_weather_text);
+    u8g2.setCursor(80, 350); u8g2.print(current_temp);
+
     if (will_rain_today) {
-        canvas_red->fillRoundRect(35, 330, 210, 40, 6, 0); 
-        u8g2.begin(*canvas_red); 
-        u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0); 
-        u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-        u8g2.setCursor(65, 356); u8g2.print(rain_warning);
+        canvas_red->fillRoundRect(30, 380, 150, 30, 6, 0); 
+        u8g2.begin(*canvas_red); u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
+        u8g2.setFont(u8g2_font_wqy12_t_gb2312);
+        u8g2.setCursor(65, 400); u8g2.print(rain_warning);
     }
 
-    u8g2.begin(*canvas_bw); 
-    u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
+    // 底部极致极简刷新落款
+    u8g2.begin(*canvas_bw); u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
     u8g2.setFont(u8g2_font_wqy12_t_gb2312);
-    u8g2.setCursor(35, 440); u8g2.printf("系统最后同步: %02d:%02d", cur_hour, cur_min);
+    u8g2.setCursor(65, 440); u8g2.printf("同步 %02d:%02d", cur_hour, cur_min);
 
-    canvas_bw->drawLine(270, 85, 270, 445, 0);
 
-    // --- 3. 右上侧区域：灵感与备忘清单 ---
+    // --- 卡片2：事件流 (中间 260px) ---
+    canvas_bw->drawRoundRect(240, 15, 260, 450, 12, 0);
+    
+    // 红色悬浮胶囊：标题
+    canvas_red->fillRoundRect(295, 35, 150, 36, 18, 0); 
+    u8g2.begin(*canvas_red); u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-    u8g2.setCursor(320, 110); u8g2.print("备忘清单 / NOTES");
-    canvas_red->fillCircle(305, 105, 4, 0); 
-
-    int py = 160; int start = 0;
-    while(start < current_memo.length() && py < 280) {
-        int n = current_memo.indexOf('\n', start);
-        String l = (n == -1) ? current_memo.substring(start) : current_memo.substring(start, n);
-        u8g2.setCursor(320, py); u8g2.print(l);
-        py += 40; 
-        if(n == -1) break; start = n + 1;
-    }
-
-    canvas_bw->drawLine(290, 305, 770, 305, 0);
-
-    // --- 4. 右下侧区域：任务规划网格 ---
+    
     int today_idx = cur_weekday - 1;
-
     if (!show_sky_now) {
-        u8g2.setCursor(320, 345); u8g2.print("今日规划 / AGENDA");
-        canvas_red->fillCircle(305, 340, 4, 0);
-
+        u8g2.setCursor(338, 59); u8g2.print("今日行程");
         for(int i=0; i<4; i++) {
-            int col = i % 2; 
-            int row = i / 2; 
-            int px = 320 + col * 240;
-            int py_item = 395 + row * 45;
-
             String txt = String(i+1) + ". " + timetable[today_idx][i];
+            int py_item = 130 + i * 85; 
 
             if(i == current_active_class_index) {
-                canvas_red->fillRoundRect(px - 10, py_item - 20, 220, 32, 6, 0); 
-                u8g2.begin(*canvas_red); 
-                u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0); 
+                // 进行中的事项用红底白字高亮卡片包围
+                canvas_red->fillRoundRect(255, py_item - 25, 230, 36, 8, 0); 
+                u8g2.begin(*canvas_red); u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
                 u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-                u8g2.setCursor(px, py_item); u8g2.print(txt);
+                u8g2.setCursor(265, py_item); u8g2.print(txt);
             } else {
-                u8g2.begin(*canvas_bw); 
-                u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1); 
+                u8g2.begin(*canvas_bw); u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
                 u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-                u8g2.setCursor(px, py_item); u8g2.print(txt);
+                u8g2.setCursor(265, py_item); u8g2.print(txt);
             }
+            if(i < 3) canvas_bw->drawLine(260, py_item + 30, 480, py_item + 30, 0); // 虚线感分割
         }
     } else {
-        u8g2.begin(*canvas_red); 
-        u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1); 
-        u8g2.setCursor(320, 345); u8g2.print("光遇任务 / SKY TASKS");
-        canvas_red->fillCircle(305, 340, 4, 0);
-        
-        u8g2.begin(*canvas_bw); 
-        u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
+        u8g2.setCursor(338, 59); u8g2.print("光遇任务");
+        u8g2.begin(*canvas_bw); u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
         for(int i=0; i<4; i++) {
             u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-            u8g2.setCursor(320, 395 + i*28); u8g2.print(sky_tasks[i]);
+            u8g2.setCursor(260, 140 + i*75); u8g2.print(sky_tasks[i]);
+            if(i < 3) canvas_bw->drawLine(260, 175 + i*75, 480, 175 + i*75, 0);
         }
+    }
+
+    // --- 卡片3：备忘大瀑布 (右侧 270px) ---
+    canvas_bw->drawRoundRect(515, 15, 270, 450, 12, 0);
+    
+    // 红色悬浮胶囊：标题
+    canvas_red->fillRoundRect(575, 35, 150, 36, 18, 0); 
+    u8g2.begin(*canvas_red); u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
+    u8g2.setFont(u8g2_font_wqy16_t_gb2312);
+    u8g2.setCursor(618, 59); u8g2.print("灵感清单");
+
+    u8g2.begin(*canvas_bw); u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
+    u8g2.setFont(u8g2_font_wqy16_t_gb2312);
+    
+    int py = 110; 
+    int start = 0;
+    // 高级感来源：黄金行距 28px，清晰且能装下十几行字
+    while(start < current_memo.length() && py < 450) { 
+        int n = current_memo.indexOf('\n', start);
+        String l = (n == -1) ? current_memo.substring(start) : current_memo.substring(start, n);
+        u8g2.setCursor(535, py); u8g2.print(l);
+        py += 28; 
+        if(n == -1) break; 
+        start = n + 1;
     }
 }
 
