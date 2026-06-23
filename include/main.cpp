@@ -34,7 +34,7 @@ Preferences prefs;
 // 3. 全局数据
 // ==========================================
 WebServer server(80);
-String current_memo = "1. 抛弃沉闷边框，拥抱高级留白\n2. 享受安静，代码极简重构完成\n3. 杂志排版与网格系统完美呈现";
+String current_memo = "1. 抛弃沉闷边框，拥抱高级留白\n2. 享受安静，代码极简重构完成\n3. 杂志排版与网格系统完美呈现\n4. API解析回滚至最稳定版本";
 String sky_tasks[4] = {"未配置光遇 API", "请在网页后台设置", "", ""}; 
 String timetable[7][4]; 
 String class_times[4] = {"08:30-10:10", "10:30-12:10", "14:30-16:10", "16:30-18:10"}; 
@@ -104,30 +104,63 @@ void saveData() {
     prefs.end();
 }
 
+// ⚠️ 回滚到你原本最稳定的 getString() 解析逻辑
 void fetchSkyTasks() {
-    if (WiFi.status() != WL_CONNECTED) return;
+    if (WiFi.status() != WL_CONNECTED) {
+        sky_tasks[0] = "WiFi未连接"; return;
+    }
     if (sky_api_key == "") {
         sky_tasks[0] = "未配置光遇 API Key";
-        sky_tasks[1] = "请在后台填入 Key";
+        sky_tasks[1] = "请在网页后台填入 Key";
         sky_tasks[2] = sky_tasks[3] = "";
         return;
     }
+    
     Serial.println("Fetching Sky Tasks...");
-    WiFiClientSecure client; client.setInsecure(); HTTPClient http;
+    WiFiClientSecure client; 
+    client.setInsecure(); 
+    HTTPClient http;
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setTimeout(8000); 
+    
     http.begin(client, sky_api_url + "?key=" + sky_api_key);
     http.addHeader("User-Agent", "Mozilla/5.0");
-    if (http.GET() == HTTP_CODE_OK) {
+    
+    int httpCode = http.GET();
+    if (httpCode == HTTP_CODE_OK) {
+        // 退回最稳妥的缓冲读取方式
+        String payload = http.getString();
         DynamicJsonDocument doc(4096); 
-        deserializeJson(doc, http.getStream());
-        if (doc["code"].as<int>() == 200) {
-            JsonArray rw = doc["rw"];
-            for (int i=0; i<4; i++) sky_tasks[i] = (i < rw.size()) ? String(i+1) + "." + rw[i]["text"].as<String>() : "";
+        DeserializationError error = deserializeJson(doc, payload);
+        
+        if (!error) {
+            int api_code = doc["code"].as<int>();
+            if (api_code == 200) {
+                JsonArray rw = doc["rw"];
+                for (int i=0; i<4; i++) {
+                    sky_tasks[i] = (i < rw.size()) ? String(i+1) + ". " + rw[i]["text"].as<String>() : "";
+                }
+            } else {
+                sky_tasks[0] = "API 拒绝请求！";
+                sky_tasks[1] = "返回码: " + String(api_code);
+                sky_tasks[2] = "请检查 Key 是否正确";
+                sky_tasks[3] = "";
+            }
+        } else {
+            sky_tasks[0] = "数据解析失败！";
+            sky_tasks[1] = error.c_str();
+            sky_tasks[2] = sky_tasks[3] = "";
+            Serial.println("Sky JSON Error payload: " + payload);
         }
+    } else {
+        sky_tasks[0] = "网络请求失败！";
+        sky_tasks[1] = "HTTP 状态码: " + String(httpCode);
+        sky_tasks[2] = sky_tasks[3] = "";
     }
     http.end();
 }
 
+// 天气也同步回滚到稳定的 getString()
 void fetchWeather() {
     if (WiFi.status() != WL_CONNECTED) return;
     if (weather_api_key == "") {
@@ -138,8 +171,9 @@ void fetchWeather() {
     String url = weather_api_url + "?key=" + weather_api_key + "&location=" + weather_location + "&language=zh-Hans&unit=c&start=0&days=1";
     http.begin(client, url);
     if (http.GET() == HTTP_CODE_OK) {
+        String payload = http.getString();
         DynamicJsonDocument doc(4096);
-        deserializeJson(doc, http.getStream());
+        deserializeJson(doc, payload);
         int code = doc["results"][0]["daily"][0]["code_day"].as<int>();
         current_weather_text = doc["results"][0]["daily"][0]["text_day"].as<String>();
         String low = doc["results"][0]["daily"][0]["low"].as<String>();
@@ -232,7 +266,7 @@ void drawWeatherIcon(int x, int y, int code) {
 }
 
 // ==========================================
-// 5. UI 绘制逻辑 (全新极简杂志排版)
+// 5. UI 绘制逻辑 (极简杂志排版)
 // ==========================================
 void drawMainUI() {
     canvas_bw->fillScreen(1);  
@@ -244,7 +278,6 @@ void drawMainUI() {
     for (int i = 0; i < 7; i++) {
         int x_center = i * d_w + d_w / 2 - 8;
         if ((i + 1) == cur_weekday) {
-            // 当前日期：柔和的红色圆角矩形包裹
             canvas_red->fillRoundRect(i * d_w + 20, 12, d_w - 40, 32, 6, 0); 
             u8g2.begin(*canvas_red); 
             u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0); 
@@ -252,7 +285,6 @@ void drawMainUI() {
             u8g2.setFont(u8g2_font_wqy16_t_gb2312);
             u8g2.setCursor(x_center, 34); u8g2.print(ws[i]);
         } else {
-            // 非当前日期：极其干净的文字展现
             u8g2.begin(*canvas_bw); 
             u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1); 
             u8g2.setFontMode(0);
@@ -260,31 +292,26 @@ void drawMainUI() {
             u8g2.setCursor(x_center, 34); u8g2.print(ws[i]);
         }
     }
-    // 贯穿全屏的优雅水平分割线
     canvas_bw->drawLine(30, 58, 770, 58, 0);
 
-    // --- 2. 左侧控制中枢 (30% 屏宽) ---
+    // --- 2. 左侧控制中枢 ---
     u8g2.begin(*canvas_bw); 
     u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
     
-    // 月份标识
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
     u8g2.setCursor(40, 110); u8g2.printf("%d月", cur_month);
     
-    // 超具视觉张力的特大日期
     u8g2.setFont(u8g2_font_logisoso58_tn);
     u8g2.setCursor(30, 185); u8g2.printf("%02d", cur_day);
     
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
     u8g2.setCursor(120, 180); u8g2.print("日");
     
-    // 天气区块垂直排布
     drawWeatherIcon(40, 230, current_weather_code);
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
     u8g2.setCursor(100, 250); u8g2.print(current_weather_text);
     u8g2.setCursor(100, 275); u8g2.print(current_temp);
     
-    // 降雨预警 (居中高亮)
     if (will_rain_today) {
         canvas_red->fillRoundRect(35, 330, 210, 40, 6, 0); 
         u8g2.begin(*canvas_red); 
@@ -293,30 +320,27 @@ void drawMainUI() {
         u8g2.setCursor(65, 356); u8g2.print(rain_warning);
     }
 
-    // 隐蔽的刷新时间戳落款
     u8g2.begin(*canvas_bw); 
     u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
     u8g2.setFont(u8g2_font_wqy12_t_gb2312);
     u8g2.setCursor(35, 440); u8g2.printf("系统最后同步: %02d:%02d", cur_hour, cur_min);
 
-    // 贯穿上下的垂线分割
     canvas_bw->drawLine(270, 85, 270, 445, 0);
 
     // --- 3. 右上侧区域：灵感与备忘清单 ---
     u8g2.setFont(u8g2_font_wqy16_t_gb2312);
     u8g2.setCursor(320, 110); u8g2.print("备忘清单 / NOTES");
-    canvas_red->fillCircle(305, 105, 4, 0); // 红色高级感点缀
+    canvas_red->fillCircle(305, 105, 4, 0); 
 
     int py = 160; int start = 0;
     while(start < current_memo.length() && py < 280) {
         int n = current_memo.indexOf('\n', start);
         String l = (n == -1) ? current_memo.substring(start) : current_memo.substring(start, n);
         u8g2.setCursor(320, py); u8g2.print(l);
-        py += 40; // 拉大行距，给呼吸空间
+        py += 40; 
         if(n == -1) break; start = n + 1;
     }
 
-    // 右侧中部分割线
     canvas_bw->drawLine(290, 305, 770, 305, 0);
 
     // --- 4. 右下侧区域：任务规划网格 ---
@@ -326,17 +350,15 @@ void drawMainUI() {
         u8g2.setCursor(320, 345); u8g2.print("今日规划 / AGENDA");
         canvas_red->fillCircle(305, 340, 4, 0);
 
-        // 利用宽屏优势，构建双排两列的清爽网格阵列
         for(int i=0; i<4; i++) {
-            int col = i % 2; // 计算处于第几列 (0 或 1)
-            int row = i / 2; // 计算处于第几行 (0 或 1)
+            int col = i % 2; 
+            int row = i / 2; 
             int px = 320 + col * 240;
             int py_item = 395 + row * 45;
 
             String txt = String(i+1) + ". " + timetable[today_idx][i];
 
             if(i == current_active_class_index) {
-                // 正在进行的任务用优雅的红色胶囊条包裹
                 canvas_red->fillRoundRect(px - 10, py_item - 20, 220, 32, 6, 0); 
                 u8g2.begin(*canvas_red); 
                 u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0); 
@@ -359,14 +381,13 @@ void drawMainUI() {
         u8g2.setForegroundColor(0); u8g2.setBackgroundColor(1);
         for(int i=0; i<4; i++) {
             u8g2.setFont(u8g2_font_wqy16_t_gb2312);
-            // 垂直向下舒展排开
             u8g2.setCursor(320, 395 + i*28); u8g2.print(sky_tasks[i]);
         }
     }
 }
 
 // ==========================================
-// 6. 核心更新任务调度 (分时复用内存)
+// 6. 核心更新任务调度
 // ==========================================
 void performDisplayUpdate() {
     Serial.println("\n--- Starting Hardware Refresh Cycle ---");
