@@ -114,7 +114,7 @@ void drawRedAccent(int x, int y, int w, int h) {
     canvas_red->fillRect(x, y, w, h, 0); // 填入红墨水
 }
 
-// 物理渲染防虚文字 (修复: 增加 backgroundColor 设置防止字体包围盒黑框)
+// 物理渲染防虚文字
 void drawThemeText(int x, int y, String txt, bool is_dark, const uint8_t *font) {
     u8g2.begin(*canvas_bw);
     u8g2.setFontMode(1); 
@@ -126,7 +126,7 @@ void drawThemeText(int x, int y, String txt, bool is_dark, const uint8_t *font) 
     u8g2.print(txt.c_str());
 }
 
-// 物理镂空注墨法绘制纯正红色文字 (修复: 新增 is_bg_dark 参数强制同步底色防黑框)
+// 物理镂空注墨法绘制纯正红色文字
 void drawRedText(int x, int y, String txt, const uint8_t *font, bool is_bg_dark) {
     u8g2.begin(*canvas_bw);
     u8g2.setFontMode(1); 
@@ -377,7 +377,7 @@ void drawMainUI() {
     int hours_left = 24 - cur_hour;
     float time_pct = ((cur_hour * 60.0) + cur_min) / 1440.0 * 100.0;
     
-    // 倒计时红色数字 (传入了左侧的暗黑模式状态)
+    // 倒计时红色数字
     u8g2.begin(*canvas_bw); 
     u8g2.setFontMode(1); 
     u8g2.setFont(u8g2_font_logisoso42_tn);
@@ -466,14 +466,14 @@ void drawMainUI() {
     drawRedText(ox + 40, oy + 125, String(cur_day), u8g2_font_logisoso42_tn, right_dark);
     drawRedChar32x32(ox + 40 + w_day + 5, oy + 93, 1); // 日 (32x32 红色镂空)
 
-    // 巨无霸 78px 时钟 - 红时 黑分 (传入了右侧暗黑模式状态)
+    // 巨无霸 78px 时钟 - 红时 黑分
     String hourStr = (cur_hour < 10 ? "0" : "") + String(cur_hour);
     String minStr = (cur_min < 10 ? "0" : "") + String(cur_min);
     
     drawRedText(ox + 150, oy + 125, hourStr, u8g2_font_logisoso78_tn, right_dark);
     drawThemeText(ox + 310, oy + 125, minStr, right_dark, u8g2_font_logisoso78_tn);
 
-    // 绝对防丢失的冒号 (纯代码画矩形)
+    // 绝对防丢失的冒号
     canvas_bw->fillRect(ox + 275, oy + 50, 14, 14, right_dark ? 1 : 0);
     canvas_bw->fillRect(ox + 275, oy + 95, 14, 14, right_dark ? 1 : 0);
 
@@ -482,7 +482,6 @@ void drawMainUI() {
     oy = 156; h = 322;
     canvas_bw->fillRect(ox, oy, w, h, right_dark ? 0 : 1); 
     
-    // 【核心修复：剔除幽灵字符 \r 防止出现缺失字形方块】
     String clean_memo = current_memo;
     clean_memo.replace("\r", ""); 
     
@@ -497,6 +496,17 @@ void drawMainUI() {
         
         py += 35; 
         if(n == -1) break; start = n + 1;
+    }
+
+    // ==============================================
+    // ★ 核心排版修缮：纯白/纯黑模式的骨架分割线
+    // ==============================================
+    if (ui_theme == 1 || ui_theme == 2) {
+        int line_color = (ui_theme == 2) ? 0 : 1; // 纯白画黑线，纯黑画白线
+        // 利用模块间原有的 2px 缝隙，注入极简辅助线，不顶到头更显高级
+        canvas_bw->fillRect(332, 20, 2, 440, line_color); // 垂直中轴线
+        canvas_bw->fillRect(20, 154, 760, 2, line_color); // 黄金分割大横线
+        canvas_bw->fillRect(20, 308, 294, 2, line_color); // 左侧独立短横线
     }
 }
 
