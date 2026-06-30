@@ -663,7 +663,7 @@ void updateTodoPartial() {
     u8g2.setFontMode(1);
     u8g2.setForegroundColor(fg);
     u8g2.setBackgroundColor(bg);
-    u8g2.setFont(u8g2_font_wqy24_t_chinese3);
+    u8g2.setFont(u8g2_font_wqy16_t_gb2312);
     String clean_memo = current_memo;
     clean_memo.replace("\r", "");
     int py = 39;
