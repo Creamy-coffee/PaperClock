@@ -27,7 +27,7 @@ WebServer server(80);
 // 全局UI主题: 0=左黑右白, 1=全局暗黑, 2=全局纯白, 3=左白右黑
 int ui_theme = 0; 
 
-String current_memo = "1. 全局主题切换架构已部署\n2. 2px极限屏幕边框精调完毕\n3. 月、日、还、有32x32字模植入\n4. 倒计时数字统一为42px标准\n5. 黑白物理反转，红漆永不褪色\n6. 这块屏幕的潜能已被彻底榨干\n7. 无论是视觉张力还是信息密度\n8. 堪称完美！";
+String current_memo = "未连接 TickTick\n请在网页后台配置 API Token";
 String sky_tasks[4] = {"未配置光遇 API", "请在网页后台设置", "", ""}; 
 String timetable[7][4]; 
 String class_times[4] = {"08:30-10:10", "10:30-12:10", "14:30-16:10", "16:30-18:10"}; 
@@ -38,6 +38,16 @@ String weather_api_url = "http://api.seniverse.com/v3/weather/daily.json";
 String weather_api_key = ""; 
 String weather_location = "ip"; 
 
+// TickTick (滴答清单) 配置变量
+String tt_token = "";
+String tt_project_id = "";
+int tt_region = 0; // 0=TickTick国际版, 1=滴答清单国内版
+bool tt_show_done = true;
+int tt_done_max = 10;
+String tt_proj_ids[16];
+String tt_proj_names[16];
+int tt_proj_count = 0;
+
 int current_weather_code = 0; 
 String current_weather_text = "未知";
 String current_temp = "--";
@@ -47,7 +57,8 @@ bool will_rain_today = false;
 bool show_sky_now = false; 
 int current_active_class_index = -1; 
 bool needs_refresh = false;
-bool needs_partial_refresh = false; // 局部刷新标志位
+bool needs_partial_refresh = false;
+bool needs_todo_partial = false;
 
 int cur_month = 1, cur_day = 1, cur_weekday = 1;
 int cur_hour = 12, cur_min = 0;
@@ -57,7 +68,6 @@ unsigned long last_sec_tick = 0;
 // ==========================================
 // ★ 专属 32x32 中文字库
 // ==========================================
-// 0:月 1:日 2:还 3:有
 const uint8_t font32x32[4][128] PROGMEM = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x20,0xE0,0xC0,0x40,0x40,0x20,0x20,0x20,0x20,0x30,0xF0,0xF0,0xE0,0x60,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
      0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xFF,0xFF,0x10,0x10,0x10,0x10,0x18,0x10,0x00,0x00,0xFF,0xFF,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
@@ -80,7 +90,6 @@ const uint8_t font32x32[4][128] PROGMEM = {
 // ==========================================
 // ★ 专属 24x24 中文字库
 // ==========================================
-// 0:距 1:离 2:今 3:日 4:结 5:束 6:还 7:有 8:光 9:遇 10:任 11:务 12:课 13:程 14:天 15:气 16:已 17:经 18:过 19:去
 const uint8_t font24x24[20][72] PROGMEM = {
     {0x00,0x00,0x00,0x00,0xC0,0x40,0x40,0x20,0x20,0xE0,0x40,0x00,0x00,0xC0,0x40,0x20,0x20,0x20,0x20,0x10,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x20,0xE0,0x07,0x04,0xFE,0x22,0x23,0x00,0x00,0x00,0xFF,0x84,0x44,0x44,0x44,0x66,0x7E,0x04,0x00,0x00,0x00,0x00,0x08,0x08,0x08,0x0F,0x04,0x04,0x07,0x02,0x02,0x02,0x00,0x08,0x1F,0x08,0x08,0x08,0x08,0x0C,0x04,0x04,0x04,0x04,0x00},
     {0x00,0x00,0x00,0x00,0x00,0x20,0x20,0x20,0x20,0x20,0xA4,0xAC,0xEC,0x60,0x10,0x10,0xD0,0x90,0x10,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x40,0xC0,0x80,0x48,0x4F,0x48,0x48,0xCA,0x79,0x55,0xC7,0x44,0x2C,0x27,0x21,0xE0,0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x1F,0x00,0x00,0x00,0x00,0x06,0x07,0x02,0x02,0x02,0x03,0x12,0x20,0x70,0x3F,0x03,0x00,0x00,0x00,0x00},
@@ -107,31 +116,25 @@ const uint8_t font24x24[20][72] PROGMEM = {
 // ==========================================
 // ★ 核心渲染引擎
 // ==========================================
-
-// 在黑底中绘制纯红标尺线
 void drawRedAccent(int x, int y, int w, int h) {
-    canvas_bw->fillRect(x, y, w, h, 1);  // 挖空白底
-    canvas_red->fillRect(x, y, w, h, 0); // 填入红墨水
+    canvas_bw->fillRect(x, y, w, h, 1);  
+    canvas_red->fillRect(x, y, w, h, 0); 
 }
 
-// 物理渲染防虚文字
 void drawThemeText(int x, int y, String txt, bool is_dark, const uint8_t *font) {
     u8g2.begin(*canvas_bw);
     u8g2.setFontMode(1); 
     u8g2.setForegroundColor(is_dark ? 1 : 0);
-    // 强制把底层渲染背景色调成和画布完全一样，斩草除根
     u8g2.setBackgroundColor(is_dark ? 0 : 1); 
     u8g2.setFont(font);
     u8g2.setCursor(x, y); 
     u8g2.print(txt.c_str());
 }
 
-// 物理镂空注墨法绘制纯正红色文字
 void drawRedText(int x, int y, String txt, const uint8_t *font, bool is_bg_dark) {
     u8g2.begin(*canvas_bw);
     u8g2.setFontMode(1); 
-    u8g2.setForegroundColor(1); // 白字挖空底层
-    // 强行匹配你当前区域的主题背景，断绝一切黑框产生的可能
+    u8g2.setForegroundColor(1); 
     u8g2.setBackgroundColor(is_bg_dark ? 0 : 1); 
     u8g2.setFont(font);
     u8g2.setCursor(x, y); 
@@ -139,15 +142,13 @@ void drawRedText(int x, int y, String txt, const uint8_t *font, bool is_bg_dark)
 
     u8g2.begin(*canvas_red);
     u8g2.setFontMode(1); 
-    u8g2.setForegroundColor(0); // 注入红墨水
-    // 红层画布默认都是1(即不显现的白)，所以背景锁死是1
+    u8g2.setForegroundColor(0); 
     u8g2.setBackgroundColor(1); 
     u8g2.setFont(font);
     u8g2.setCursor(x, y); 
     u8g2.print(txt.c_str());
 }
 
-// 渲染 24x24 专属中文字模
 void drawThemeChar24x24(int x, int y, int charIndex, bool is_dark) {
     if (charIndex < 0 || charIndex > 19) return;
     const uint8_t* bitmap = font24x24[charIndex];
@@ -162,12 +163,10 @@ void drawThemeChar24x24(int x, int y, int charIndex, bool is_dark) {
     }
 }
 
-// 渲染一组 24x24 中文短语
 void drawThemeString24(int x, int y, const int* indices, int len, bool is_dark) {
     for(int i = 0; i < len; i++) drawThemeChar24x24(x + i * 26, y, indices[i], is_dark);
 }
 
-// 渲染 32x32 专属中文字模
 void drawThemeChar32x32(int x, int y, int charIndex, bool is_dark) {
     if (charIndex < 0 || charIndex > 3) return;
     const uint8_t* bitmap = font32x32[charIndex];
@@ -182,7 +181,6 @@ void drawThemeChar32x32(int x, int y, int charIndex, bool is_dark) {
     }
 }
 
-// 物理镂空注墨法渲染 32x32 红色中文
 void drawRedChar32x32(int x, int y, int charIndex) {
     if (charIndex < 0 || charIndex > 3) return;
     const uint8_t* bitmap = font32x32[charIndex];
@@ -199,7 +197,6 @@ void drawRedChar32x32(int x, int y, int charIndex) {
     }
 }
 
-// 适配暗黑模式的纯白/纯黑天气图标
 void drawThemeWeatherIcon(int x, int y, int code, bool is_dark) {
     int fg = is_dark ? 1 : 0;
     int bg = is_dark ? 0 : 1;
@@ -217,7 +214,6 @@ void drawThemeWeatherIcon(int x, int y, int code, bool is_dark) {
     }
 }
 
-// 智能文本截断
 String truncateUTF8(String str, int maxChars) {
     int byteCount = 0, charCount = 0;
     while (byteCount < str.length() && charCount < maxChars) {
@@ -242,7 +238,13 @@ void loadData() {
         for(int c=0; c<4; c++) timetable[d][c] = prefs.getString(("d" + String(d+1) + "c" + String(c+1)).c_str(), "空");
     }
     for(int c=0; c<4; c++) class_times[c] = prefs.getString(("t" + String(c+1)).c_str(), class_times[c]);
-    current_memo = prefs.getString("memo", current_memo);
+    
+    tt_token = prefs.getString("tt_token", "");
+    tt_project_id = prefs.getString("tt_pid", "");
+    tt_region = prefs.getInt("tt_region", 0);
+    tt_show_done = prefs.getInt("tt_done", 1) != 0;
+    tt_done_max = prefs.getInt("tt_dmax", 10);
+    
     sky_api_url = prefs.getString("sky_url", sky_api_url);
     sky_api_key = prefs.getString("sky_key", sky_api_key);
     weather_api_url = prefs.getString("wx_url", weather_api_url);
@@ -258,7 +260,13 @@ void saveData() {
         for(int c=0; c<4; c++) prefs.putString(("d" + String(d+1) + "c" + String(c+1)).c_str(), timetable[d][c]);
     }
     for(int c=0; c<4; c++) prefs.putString(("t" + String(c+1)).c_str(), class_times[c]);
-    prefs.putString("memo", current_memo);
+    
+    prefs.putString("tt_token", tt_token);
+    prefs.putString("tt_pid", tt_project_id);
+    prefs.putInt("tt_region", tt_region);
+    prefs.putInt("tt_done", tt_show_done ? 1 : 0);
+    prefs.putInt("tt_dmax", tt_done_max);
+    
     prefs.putString("sky_url", sky_api_url);
     prefs.putString("sky_key", sky_api_key);
     prefs.putString("wx_url", weather_api_url);
@@ -312,6 +320,111 @@ void fetchWeather() {
     http.end();
 }
 
+// ==========================================
+// ★ TickTick (滴答清单) API — 一步到位
+// ==========================================
+void fetchTickTickTasks() {
+    if (WiFi.status() != WL_CONNECTED || tt_token == "") {
+        if (tt_token == "") current_memo = "未配置 TickTick Token\n请在后台填入 API Token";
+        return;
+    }
+
+    String base_url = (tt_region == 1) ? "https://api.dida365.com" : "https://api.ticktick.com";
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setTimeout(10000);
+
+    // Step 1: 获取所有清单
+    http.begin(client, base_url + "/open/v1/project");
+    http.addHeader("Authorization", "Bearer " + tt_token);
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        current_memo = "清单拉取失败: HTTP " + String(code);
+        http.end();
+        return;
+    }
+    DynamicJsonDocument proj_doc(4096);
+    deserializeJson(proj_doc, http.getString());
+    JsonArray projects = proj_doc.as<JsonArray>();
+    http.end();
+
+    if (projects.size() == 0) {
+        current_memo = "未找到任何清单";
+        return;
+    }
+
+    // 存清单列表给 Web 后台用
+    tt_proj_count = 0;
+    for (JsonObject proj : projects) {
+        if (tt_proj_count < 16) {
+            tt_proj_ids[tt_proj_count] = proj["id"].as<String>();
+            tt_proj_names[tt_proj_count] = proj["name"].as<String>();
+            tt_proj_count++;
+        }
+    }
+
+    // Step 2: 如果用户指定了 PID，只拉那个清单
+    // 否则遍历所有清单合并任务
+    String new_memo = "";
+    int count_active = 1;
+    int count_done = 1;
+
+    if (tt_project_id != "") {
+        // 指定了单一清单
+        http.begin(client, base_url + "/open/v1/project/" + tt_project_id + "/data");
+        http.addHeader("Authorization", "Bearer " + tt_token);
+        code = http.GET();
+        if (code == HTTP_CODE_OK) {
+            DynamicJsonDocument doc(8192);
+            deserializeJson(doc, http.getString());
+            JsonArray tasks = doc["tasks"];
+            for (JsonObject task : tasks) {
+                int status = task["status"].as<int>();
+                String title = task["title"].as<String>();
+                if (status == 0) {
+                    new_memo += String(count_active++) + ". " + title + "\n";
+                } else if (tt_show_done && count_done <= tt_done_max) {
+                    new_memo += "~" + String(count_done++) + ". " + title + "\n";
+                }
+            }
+        }
+        http.end();
+    } else {
+        // 遍历所有清单，合并全部任务
+        for (JsonObject proj : projects) {
+            String pid = proj["id"].as<String>();
+            String pname = proj["name"].as<String>();
+            http.begin(client, base_url + "/open/v1/project/" + pid + "/data");
+            http.addHeader("Authorization", "Bearer " + tt_token);
+            code = http.GET();
+            if (code == HTTP_CODE_OK) {
+                DynamicJsonDocument doc(8192);
+                deserializeJson(doc, http.getString());
+                JsonArray tasks = doc["tasks"];
+                bool has_tasks = false;
+                for (JsonObject task : tasks) {
+                    int status = task["status"].as<int>();
+                    String title = task["title"].as<String>();
+                    if (status == 0) {
+                        if (!has_tasks) { new_memo += "[" + pname + "]\n"; has_tasks = true; }
+                        new_memo += String(count_active++) + ". " + title + "\n";
+                    } else if (tt_show_done && count_done <= tt_done_max) {
+                        if (!has_tasks) { new_memo += "[" + pname + "]\n"; has_tasks = true; }
+                        new_memo += "~" + String(count_done++) + ". " + title + "\n";
+                    }
+                }
+            }
+            http.end();
+        }
+    }
+
+    if (new_memo == "") new_memo = "太棒了，没有待办事项！";
+    current_memo = new_memo;
+    Serial.println("[TT] done: " + String(count_active - 1) + " active, " + String(count_done - 1) + " done");
+}
+
 void parseTimeStr(String tStr, int &s_val, int &e_val) {
     s_val = 0; e_val = 0;
     int dash = tStr.indexOf('-');
@@ -344,55 +457,37 @@ int checkCurrentClassIndex() {
 }
 
 // ==========================================
-// 5. UI 绘制逻辑 (终极排版架构)
+// 5. UI 绘制逻辑
 // ==========================================
 void drawMainUI() {
     canvas_bw->fillScreen(1);  
     canvas_red->fillScreen(1); 
     
-    // 主题逻辑解析
     bool left_dark = (ui_theme == 0 || ui_theme == 1);
     bool right_dark = (ui_theme == 1 || ui_theme == 3);
     
-    // ==============================================
-    // 左侧模块 (2px极限边距，X=2)
-    // ==============================================
-
-    int ox = 2;
-    int oy = 2;
-    int w = 330;
-    int h = 152;
-    // --- 模块1：左上 倒计时 ---
+    int ox = 2, oy = 2, w = 330, h = 152;
     canvas_bw->fillRect(ox, oy, w, h, left_dark ? 0 : 1); 
     
     int str_dist[] = {0, 1, 2, 3, 4, 5};
     drawThemeString24(ox + 20, oy + 20, str_dist, 6, left_dark);
+    drawRedAccent(ox + 90, oy + 55, 3, 50); 
     
-    drawRedAccent(ox + 90, oy + 55, 3, 50); // 红色标尺
-    
-    // "还有" 
-    drawThemeChar32x32(ox + 105, oy + 60, 2, left_dark); // 还
-    drawThemeChar32x32(ox + 140, oy + 60, 3, left_dark); // 有
+    drawThemeChar32x32(ox + 105, oy + 60, 2, left_dark); 
+    drawThemeChar32x32(ox + 140, oy + 60, 3, left_dark); 
     
     int hours_left = 24 - cur_hour;
     float time_pct = ((cur_hour * 60.0) + cur_min) / 1440.0 * 100.0;
     
-    // 倒计时红色数字
-    u8g2.begin(*canvas_bw); 
-    u8g2.setFontMode(1); 
-    u8g2.setFont(u8g2_font_logisoso42_tn);
+    u8g2.begin(*canvas_bw); u8g2.setFontMode(1); u8g2.setFont(u8g2_font_logisoso42_tn);
     int w_hours_num = u8g2.getUTF8Width(String(hours_left).c_str());
     drawRedText(ox + 180, oy + 92, String(hours_left), u8g2_font_logisoso42_tn, left_dark);
-    
-    // "小时"
     drawThemeText(ox + 185 + w_hours_num, oy + 75, "小时", left_dark, u8g2_font_wqy16_t_gb2312);
     
     int str_jinri[] = {2, 3, 16, 17, 18, 19};
     drawThemeString24(ox + 90, oy + 115, str_jinri, 6, left_dark);
     drawThemeText(ox + 250, oy + 135, String(time_pct, 1) + "%", left_dark, u8g2_font_wqy16_t_gb2312);
 
-
-    // --- 模块2：左中 今日任务 ---
     oy = 156; h = 152;
     canvas_bw->fillRect(ox, oy, w, h, left_dark ? 0 : 1); 
     
@@ -412,15 +507,12 @@ void drawMainUI() {
         drawThemeText(ox + 30, oy + 70 + i*25, txt, left_dark, u8g2_font_wqy16_t_gb2312); 
     }
 
-
-    // --- 模块3：左下 天气监控 ---
     oy = 310; h = 168;
     canvas_bw->fillRect(ox, oy, w, h, left_dark ? 0 : 1); 
     drawRedAccent(ox + 35, oy + 25, 4, 24); 
     
     int str_tq[] = {2, 3, 14, 15};
     drawThemeString24(ox + 50, oy + 25, str_tq, 4, left_dark);
-    
     drawThemeWeatherIcon(ox + 40, oy + 70, current_weather_code, left_dark); 
     
     if(will_rain_today) drawRedText(ox + 35, oy + 135, current_weather_text, u8g2_font_wqy16_t_gb2312, left_dark); 
@@ -431,7 +523,6 @@ void drawMainUI() {
     
     drawThemeText(ox + 155, oy + 80, "湿度", left_dark, u8g2_font_wqy16_t_gb2312);
     drawThemeText(ox + 220, oy + 80, "78%", left_dark, u8g2_font_wqy16_t_gb2312);
-    
     drawThemeText(ox + 155, oy + 135, "温度", left_dark, u8g2_font_wqy16_t_gb2312);
     
     int temp_val = current_temp.substring(0, current_temp.indexOf("-")).toInt();
@@ -439,46 +530,29 @@ void drawMainUI() {
     drawThemeText(ox + 205, oy + 140, t_str, left_dark, u8g2_font_logisoso32_tn);
     drawThemeText(ox + 270, oy + 135, "°C", left_dark, u8g2_font_wqy16_t_gb2312);
 
-
-    // ==============================================
-    // 右侧大图层 (2px极限边距，X=334)
-    // ==============================================
-
     ox = 334; w = 464;
     oy = 2; h = 152;
-    // --- 模块4：右上 完美图纸时钟 ---
     canvas_bw->fillRect(ox, oy, w, h, right_dark ? 0 : 1); 
     drawRedAccent(ox + 20, oy + 15, 4, 120); 
     
-    // 日期 - 月
-    u8g2.begin(*canvas_bw); 
-    u8g2.setFontMode(1); 
-    u8g2.setFont(u8g2_font_logisoso42_tn);
+    u8g2.begin(*canvas_bw); u8g2.setFontMode(1); u8g2.setFont(u8g2_font_logisoso42_tn);
     int w_mon = u8g2.getUTF8Width(String(cur_month).c_str());
     drawThemeText(ox + 40, oy + 60, String(cur_month), right_dark, u8g2_font_logisoso42_tn);
-    drawThemeChar32x32(ox + 40 + w_mon + 5, oy + 28, 0, right_dark); // 月 (32x32)
+    drawThemeChar32x32(ox + 40 + w_mon + 5, oy + 28, 0, right_dark); 
 
-    // 日期 - 日
-    u8g2.begin(*canvas_bw); 
-    u8g2.setFontMode(1); 
-    u8g2.setFont(u8g2_font_logisoso42_tn);
+    u8g2.begin(*canvas_bw); u8g2.setFontMode(1); u8g2.setFont(u8g2_font_logisoso42_tn);
     int w_day = u8g2.getUTF8Width(String(cur_day).c_str());
     drawRedText(ox + 40, oy + 125, String(cur_day), u8g2_font_logisoso42_tn, right_dark);
-    drawRedChar32x32(ox + 40 + w_day + 5, oy + 93, 1); // 日 (32x32 红色镂空)
+    drawRedChar32x32(ox + 40 + w_day + 5, oy + 93, 1); 
 
-    // 巨无霸 78px 时钟 - 红时 黑分
     String hourStr = (cur_hour < 10 ? "0" : "") + String(cur_hour);
     String minStr = (cur_min < 10 ? "0" : "") + String(cur_min);
-    
     drawRedText(ox + 150, oy + 125, hourStr, u8g2_font_logisoso78_tn, right_dark);
     drawThemeText(ox + 310, oy + 125, minStr, right_dark, u8g2_font_logisoso78_tn);
 
-    // 绝对防丢失的冒号
     canvas_bw->fillRect(ox + 275, oy + 50, 14, 14, right_dark ? 1 : 0);
     canvas_bw->fillRect(ox + 275, oy + 95, 14, 14, right_dark ? 1 : 0);
 
-
-    // --- 模块5：右下 瀑布流备忘录 ---
     oy = 156; h = 322;
     canvas_bw->fillRect(ox, oy, w, h, right_dark ? 0 : 1); 
     
@@ -491,42 +565,45 @@ void drawMainUI() {
         int n = clean_memo.indexOf('\n', start);
         String l = (n == -1) ? clean_memo.substring(start) : clean_memo.substring(start, n);
         
+        bool is_done = l.startsWith("~");
+        if (is_done) l = l.substring(1);
+        
         drawRedAccent(ox + 25, py - 14, 4, 16); 
         drawThemeText(ox + 45, py, l, right_dark, u8g2_font_wqy16_t_gb2312);
+        
+        if (is_done) {
+            u8g2.begin(*canvas_bw);
+            u8g2.setFontMode(1);
+            u8g2.setForegroundColor(right_dark ? 1 : 0);
+            u8g2.setBackgroundColor(right_dark ? 0 : 1);
+            u8g2.setFont(u8g2_font_wqy16_t_gb2312);
+            int tw = u8g2.getUTF8Width(l.c_str());
+            canvas_bw->drawLine(ox + 45, py - 8, ox + 45 + tw, py - 8, right_dark ? 1 : 0);
+        }
         
         py += 35; 
         if(n == -1) break; start = n + 1;
     }
 
-    // ==============================================
-    // ★ 核心排版修缮：纯白/纯黑模式的骨架分割线
-    // ==============================================
     if (ui_theme == 1 || ui_theme == 2) {
-        int line_color = (ui_theme == 2) ? 0 : 1; // 纯白画黑线，纯黑画白线
-        // 利用模块间原有的 2px 缝隙，注入极简辅助线，不顶到头更显高级
-        canvas_bw->fillRect(332, 20, 2, 440, line_color); // 垂直中轴线
-        canvas_bw->fillRect(20, 154, 760, 2, line_color); // 黄金分割大横线
-        canvas_bw->fillRect(20, 308, 294, 2, line_color); // 左侧独立短横线
+        int line_color = (ui_theme == 2) ? 0 : 1; 
+        canvas_bw->fillRect(332, 20, 2, 440, line_color); 
+        canvas_bw->fillRect(20, 154, 760, 2, line_color); 
+        canvas_bw->fillRect(20, 308, 294, 2, line_color); 
     }
 }
 
-// ==========================================
-// 6. 系统刷新引擎
-// ==========================================
 void performDisplayUpdate() {
-    Serial.println("\n--- Starting Hardware Refresh Cycle ---");
     canvas_bw = new GFXcanvas1(EPD_WIDTH, EPD_HEIGHT);
     canvas_red = new GFXcanvas1(EPD_WIDTH, EPD_HEIGHT);
     
     if (!canvas_bw || !canvas_bw->getBuffer() || !canvas_red || !canvas_red->getBuffer()) {
-        Serial.println("CRITICAL ERROR: OOM!");
         if (canvas_bw) delete canvas_bw; if (canvas_red) delete canvas_red;
         return; 
     }
 
     drawMainUI();
 
-    // 全局使用B型三色刷新模式
     EPD_7IN5B_V2_Init_old();
     delay(10); 
     EPD_7IN5B_V2_Display_old((UBYTE*)canvas_bw->getBuffer(), (UBYTE*)canvas_red->getBuffer());
@@ -537,39 +614,28 @@ void performDisplayUpdate() {
     delete canvas_red; canvas_red = nullptr;
 }
 
-// ==========================================
-// ★ 分钟专属局部刷新引擎
-// ==========================================
 void updateMinutePartial() {
-    Serial.println("\n--- Starting Partial Minute Update ---");
-    
-    int box_x = 640; 
-    int box_y = 40;  
-    int box_w = 128; 
-    int box_h = 96;
+    int box_x = 640; int box_y = 40;  
+    int box_w = 128; int box_h = 96;
 
     bool right_dark = (ui_theme == 1 || ui_theme == 3);
-
     GFXcanvas1* canvas_part = new GFXcanvas1(box_w, box_h);
     if (!canvas_part) return;
 
-    // 物理极性反转对抗
     int bg_color = right_dark ? 1 : 0; 
     int fg_color = right_dark ? 0 : 1; 
 
     canvas_part->fillScreen(bg_color);
-
     String minStr = (cur_min < 10 ? "0" : "") + String(cur_min);
+    
     u8g2.begin(*canvas_part);
     u8g2.setFontMode(1); 
     u8g2.setForegroundColor(fg_color);
-    u8g2.setBackgroundColor(bg_color); // 彻底锁死局刷背景
+    u8g2.setBackgroundColor(bg_color); 
     u8g2.setFont(u8g2_font_logisoso78_tn);
-
     u8g2.setCursor(4, 87);
     u8g2.print(minStr.c_str());
 
-    // 强制使用非B型纯黑白模式的局刷API
     EPD_7IN5_V2_Init_Partial_old();
     EPD_7IN5_V2_Display_Partial_old((UBYTE*)canvas_part->getBuffer(), box_x, box_y, box_x + box_w, box_y + box_h);
     EPD_7IN5_V2_Sleep_old();
@@ -577,32 +643,95 @@ void updateMinutePartial() {
     delete canvas_part;
 }
 
-// ==========================================
-// 7. 网络配置管理
-// ==========================================
+void updateTodoPartial() {
+    int box_x = 328, box_y = 152, box_w = 472, box_h = 328;
+    bool right_dark = (ui_theme == 1 || ui_theme == 3);
+    GFXcanvas1* canvas = new GFXcanvas1(box_w, box_h);
+    if (!canvas) return;
+    int bg = right_dark ? 1 : 0;
+    int fg = right_dark ? 0 : 1;
+    canvas->fillScreen(bg);
+    
+    // 分隔线（局刷位含义：0=白, 1=黑，与全刷相反）
+    if (ui_theme == 1 || ui_theme == 2) {
+        int lc = (ui_theme == 2) ? 1 : 0;
+        canvas->fillRect(4, 0, 2, box_h, lc);
+        canvas->fillRect(0, 2, box_w, 2, lc);
+    }
+    
+    u8g2.begin(*canvas);
+    u8g2.setFontMode(1);
+    u8g2.setForegroundColor(fg);
+    u8g2.setBackgroundColor(bg);
+    u8g2.setFont(u8g2_font_wqy24_t_chinese3);
+    String clean_memo = current_memo;
+    clean_memo.replace("\r", "");
+    int py = 39;
+    int start = 0;
+    while (start < clean_memo.length() && py < box_h - 10) {
+        int n = clean_memo.indexOf('\n', start);
+        String l = (n == -1) ? clean_memo.substring(start) : clean_memo.substring(start, n);
+        bool is_done = l.startsWith("~");
+        if (is_done) l = l.substring(1);
+        canvas->fillRect(31, py - 14, 4, 16, 0);
+        u8g2.setCursor(49, py);
+        u8g2.print(l.c_str());
+        u8g2.setCursor(51, py);
+        u8g2.print(l.c_str());
+        if (is_done) {
+            int tw = u8g2.getUTF8Width(l.c_str());
+            canvas->drawLine(51, py - 12, 51 + tw, py - 12, fg);
+            canvas->drawLine(51, py - 11, 51 + tw, py - 11, fg);
+        }
+        py += 35;
+        if (n == -1) break;
+        start = n + 1;
+    }
+    EPD_7IN5_V2_Init_Partial_old();
+    EPD_7IN5_V2_Display_Partial_old((UBYTE*)canvas->getBuffer(), box_x, box_y, box_x + box_w, box_y + box_h);
+    EPD_7IN5_V2_Sleep_old();
+    delete canvas;
+}
+
 void handleRoot() {
     String h = "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
                "<style>body{font-family:sans-serif;background:#eee;padding:10px} .box{background:#fff;padding:15px;border-radius:8px;margin-bottom:15px;box-shadow:0 2px 5px rgba(0,0,0,0.1);}"
                "h3{color:#333;margin-top:0;} table{width:100%;border-collapse:collapse;margin-top:10px;text-align:center;} "
                "th,td{border:1px solid #ccc;padding:2px;background:#fff} input,select{width:100%;border:none;outline:none;text-align:center;padding:5px;box-sizing:border-box;} "
-               "textarea{width:100%;height:150px;padding:10px;box-sizing:border-box;} .api-input{text-align:left;border:1px solid #ccc;border-radius:4px;margin-bottom:5px;} "
+               ".api-input{text-align:left;border:1px solid #ccc;border-radius:4px;margin-bottom:5px;} "
                ".btn{background:#e74c3c;color:#fff;padding:15px;border:none;width:100%;border-radius:5px;font-weight:bold;font-size:16px;}</style></head><body>"
                "<form action='/save' method='POST'>"
                
-               "<div class='box'><h3>🎨 全局UI主题风格</h3>"
+               "<div class='box'><h3>🎨 全局UI主题</h3>"
                "<select class='api-input' name='ui_theme'>"
-               "<option value='0' " + String(ui_theme==0?"selected":"") + ">左黑右白 (流浪地球标准)</option>"
+               "<option value='0' " + String(ui_theme==0?"selected":"") + ">左黑右白 (标准)</option>"
                "<option value='1' " + String(ui_theme==1?"selected":"") + ">全局暗黑</option>"
                "<option value='2' " + String(ui_theme==2?"selected":"") + ">全局纯白</option>"
                "<option value='3' " + String(ui_theme==3?"selected":"") + ">左白右黑</option></select></div>"
                
-               "<div class='box'><h3>⚙️ API 与数据源设置</h3>"
-               "<input type='text' class='api-input' name='wx_url' placeholder='API地址' value='" + weather_api_url + "'>"
+               "<div class='box'><h3>⚙️ API 设置</h3>"
+               "<input type='text' class='api-input' name='wx_url' placeholder='天气URL' value='" + weather_api_url + "'>"
                "<input type='text' class='api-input' name='wx_key' placeholder='天气私钥' value='" + weather_api_key + "'>"
                "<input type='text' class='api-input' name='wx_loc' placeholder='天气城市' value='" + weather_location + "'><br><br>"
-               "<input type='text' class='api-input' name='sky_url' placeholder='API地址' value='" + sky_api_url + "'>"
-               "<input type='text' class='api-input' name='sky_key' placeholder='光遇 API Key' value='" + sky_api_key + "'></div>"
-               "<div class='box'><h3>📅 作息与课表矩阵</h3>"
+               "<input type='text' class='api-input' name='sky_url' placeholder='光遇URL' value='" + sky_api_url + "'>"
+               "<input type='text' class='api-input' name='sky_key' placeholder='光遇Key' value='" + sky_api_key + "'></div>"
+               
+                "<div class='box'><h3>📋 TickTick (滴答清单)</h3>"
+                "<input type='text' class='api-input' name='tt_token' placeholder='API Token' value='" + tt_token + "'>"
+                "<select class='api-input' name='tt_region'>"
+                "<option value='0' " + String(tt_region==0?"selected":"") + ">TickTick 国际版</option>"
+                "<option value='1' " + String(tt_region==1?"selected":"") + ">滴答清单国内版</option></select>"
+                "<select class='api-input' name='tt_pid'>"
+                "<option value=''>所有清单（合并显示）</option>";
+    for (int i = 0; i < tt_proj_count; i++) {
+        h += "<option value='" + tt_proj_ids[i] + "' " + String(tt_project_id == tt_proj_ids[i] ? "selected" : "") + ">" + tt_proj_names[i] + "</option>";
+    }
+    h += "</select>"
+                "<label style='display:flex;align-items:center;gap:8px;margin-top:8px;'>"
+                "<input type='checkbox' name='tt_done' value='1' " + String(tt_show_done?"checked":"") + "> 显示已完成（横线划掉）</label>"
+                "<input type='text' class='api-input' name='tt_dmax' placeholder='最多显示几条已完成 (默认10)' value='" + String(tt_done_max) + "'></div>"
+
+               "<div class='box'><h3>📅 课表</h3>"
                "<div style='display:flex;gap:5px;margin-top:5px;'><input name='t1' style='border:1px solid #ccc' value='" + class_times[0] + "'><input name='t2' style='border:1px solid #ccc' value='" + class_times[1] + "'><input name='t3' style='border:1px solid #ccc' value='" + class_times[2] + "'><input name='t4' style='border:1px solid #ccc' value='" + class_times[3] + "'></div>"
                "<table><tr><th>周</th><th>一</th><th>二</th><th>三</th><th>四</th></tr>";
     for(int d=0; d<7; d++) {
@@ -610,7 +739,7 @@ void handleRoot() {
         for(int c=0; c<4; c++) h += "<td><input name='d" + String(d+1) + "c" + String(c+1) + "' value='" + timetable[d][c] + "'></td>";
         h += "</tr>";
     }
-    h += "</table></div><div class='box'><h3>📝 备忘区(自动加红标尺)</h3><textarea name='memo'>" + current_memo + "</textarea></div>"
+    h += "</table></div>"
          "<input type='submit' class='btn' value='同步并永久保存'></form></body></html>";
     server.send(200, "text/html", h);
 }
@@ -622,11 +751,18 @@ void handleSave() {
     if(server.hasArg("wx_loc")) weather_location = server.arg("wx_loc");
     if(server.hasArg("sky_url")) sky_api_url = server.arg("sky_url");
     if(server.hasArg("sky_key")) sky_api_key = server.arg("sky_key");
+    
+    if(server.hasArg("tt_token")) tt_token = server.arg("tt_token");
+    if(server.hasArg("tt_region")) tt_region = server.arg("tt_region").toInt();
+    if(server.hasArg("tt_pid")) tt_project_id = server.arg("tt_pid");
+    tt_show_done = server.hasArg("tt_done");
+    if(server.hasArg("tt_dmax")) tt_done_max = server.arg("tt_dmax").toInt();
+
     for(int c=0; c<4; c++) if(server.hasArg("t"+String(c+1))) class_times[c] = server.arg("t"+String(c+1));
     for(int d=0; d<7; d++) for(int c=0; c<4; c++) if(server.hasArg("d"+String(d+1)+"c"+String(c+1))) timetable[d][c] = server.arg("d"+String(d+1)+"c"+String(c+1));
-    if(server.hasArg("memo")) current_memo = server.arg("memo");
+    
     saveData();
-    server.send(200, "text/html", "<html><head><meta charset='utf-8'></head><body><h2 style='text-align:center;margin-top:50px;'>数据已写入！正在刷新墨水屏...</h2><script>setTimeout(()=>location.href='/', 3000);</script></body></html>");
+    server.send(200, "text/html", "<html><head><meta charset='utf-8'></head><body><h2 style='text-align:center;margin-top:50px;'>数据已写入！正在自动换取 Token 并刷新...</h2><script>setTimeout(()=>location.href='/', 3000);</script></body></html>");
     needs_refresh = true;
 }
 
@@ -640,10 +776,8 @@ void configModeCallback (WiFiManager *myWiFiManager) {
         u8g2.setFontMode(1); 
         u8g2.setForegroundColor(1); u8g2.setBackgroundColor(0);
         u8g2.setFont(u8g2_font_wqy16_t_gb2312); 
-        u8g2.setCursor(240, 200); u8g2.print("【配网模式】等待手机连接");
-        
+        u8g2.setCursor(240, 200); u8g2.print("【配网模式】等待连接");
         drawRedAccent(240, 240, 320, 2); 
-        
         u8g2.setFont(u8g2_font_logisoso32_tn);
         u8g2.setCursor(240, 300); u8g2.print(myWiFiManager->getConfigPortalSSID().c_str());
         EPD_7IN5B_V2_Init_old(); EPD_7IN5B_V2_Display_old((UBYTE*)canvas_bw->getBuffer(), (UBYTE*)canvas_red->getBuffer()); EPD_7IN5B_V2_Sleep_old();
@@ -664,7 +798,12 @@ void setup() {
     if(!wm.autoConnect("E-Paper-AP")) { delay(3000); ESP.restart(); }
     WiFi.mode(WIFI_STA);
     configTime(8 * 3600, 0, "ntp.aliyun.com");
-    syncTime(); fetchWeather(); fetchSkyTasks();
+    syncTime(); 
+    
+    fetchWeather(); 
+    fetchSkyTasks();
+    fetchTickTickTasks(); 
+    
     show_sky_now = checkShouldShowSky(); current_active_class_index = checkCurrentClassIndex();
     server.on("/", handleRoot); server.on("/save", HTTP_POST, handleSave); server.begin();
     performDisplayUpdate(); last_sync = millis();
@@ -672,6 +811,7 @@ void setup() {
 
 void loop() {
     server.handleClient();
+
     if (millis() - last_sec_tick > 1000) {
         last_sec_tick = millis();
         struct tm ti;
@@ -682,28 +822,44 @@ void loop() {
                 cur_month = ti.tm_mon + 1; cur_day = ti.tm_mday; cur_weekday = (ti.tm_wday == 0) ? 7 : ti.tm_wday; cur_hour = ti.tm_hour; cur_min = ti.tm_min;
                 bool new_sky_mode = checkShouldShowSky(); int new_class_idx = checkCurrentClassIndex();
                 
-                // 逻辑分离：跨点、状态改变等引起全屏刷新；仅分钟改变引起局刷
                 if (new_sky_mode != show_sky_now || new_class_idx != current_active_class_index || cur_min == 0) {
                     show_sky_now = new_sky_mode; current_active_class_index = new_class_idx; needs_refresh = true; 
                 } else {
-                    needs_partial_refresh = true; // 触发局刷
+                    needs_partial_refresh = true; 
                 }
             }
         }
     }
     
-    // 执行全局刷新
+    static unsigned long last_tt_poll = 0;
+    if (tt_token != "" && millis() - last_tt_poll > 60000 && !needs_refresh) {
+        last_tt_poll = millis();
+        String memo_before = current_memo;
+        fetchTickTickTasks();
+        if (current_memo != memo_before) {
+            needs_todo_partial = true;
+        }
+    }
+    
     if (needs_refresh) { 
-        syncTime(); fetchWeather(); fetchSkyTasks(); 
+        syncTime(); 
+        fetchWeather(); 
+        fetchSkyTasks(); 
+        fetchTickTickTasks(); 
         performDisplayUpdate(); 
         needs_refresh = false; 
-        needs_partial_refresh = false; // 覆盖局刷要求
+        needs_partial_refresh = false; 
+        needs_todo_partial = false; 
         last_sync = millis(); 
-    } 
-    // 执行分钟局刷
-    else if (needs_partial_refresh) {
-        updateMinutePartial();
-        needs_partial_refresh = false;
+    } else {
+        if (needs_todo_partial) {
+            updateTodoPartial();
+            needs_todo_partial = false;
+        }
+        if (needs_partial_refresh) {
+            updateMinutePartial();
+            needs_partial_refresh = false;
+        }
     }
     delay(10);
 }
